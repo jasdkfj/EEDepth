@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EEDepth - Underwater Depth Estimation</title>
+    <style>
+        :root {
+            --bg: #0a1628;
+            --surface: #111d33;
+            --border: #1e3a5f;
+            --primary: #00b4d8;
+            --primary-hover: #00d4ff;
+            --text: #e0e6ed;
+            --text-muted: #8899aa;
+            --success: #00c897;
+            --error: #ff5a5a;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+        }
+        .header {
+            text-align: center;
+            padding: 2rem 1rem 1rem;
+            background: linear-gradient(180deg, #0d1f3c 0%, var(--bg) 100%);
+            border-bottom: 1px solid var(--border);
+        }
+        .header h1 {
+            font-size: 2rem;
+            background: linear-gradient(135deg, var(--primary), #90e0ef);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 0.5rem;
+        }
+        .header p { color: var(--text-muted); font-size: 0.95rem; max-width: 600px; margin: 0 auto; }
+        .container { max-width: 1100px; margin: 0 auto; padding: 2rem 1rem; }
+
+        /* Upload area */
+        .upload-section { margin-bottom: 2rem; }
+        .upload-area {
+            border: 2px dashed var(--border);
+            border-radius: 12px;
+            padding: 3rem 2rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            background: var(--surface);
+        }
+        .upload-area:hover, .upload-area.dragover {
+            border-color: var(--primary);
+            background: rgba(0, 180, 216, 0.05);
+        }
+        .upload-area svg { width: 48px; height: 48px; fill: var(--primary); margin-bottom: 1rem; }
+        .upload-area h3 { margin-bottom: 0.5rem; }
+        .upload-area p { color: var(--text-muted); font-size: 0.85rem; }
+        .upload-area input { display: none; }
+
+        /* Sample images */
+        .samples-section { margin-bottom: 2rem; }
+        .samples-section h3 { margin-bottom: 1rem; color: var(--text-muted); font-size: 0.9rem; text-transform: uppercase; letter-spacing: 1px; }
+        .samples-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+            gap: 0.75rem;
+        }
+        .sample-card {
+            border-radius: 8px;
+            overflow: hidden;
+            cursor: pointer;
+            border: 2px solid transparent;
+            transition: all 0.3s;
+            background: var(--surface);
+        }
+        .sample-card:hover { border-color: var(--primary); transform: translateY(-2px); }
+        .sample-card img { width: 100%; height: 100px; object-fit: cover; display: block; }
+        .sample-card .label {
+            padding: 0.4rem 0.6rem;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        /* Results */
+        .results-section { display: none; }
+        .results-section.visible { display: block; }
+        .results-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1.5rem;
+        }
+        @media (max-width: 700px) { .results-grid { grid-template-columns: 1fr; } }
+        .result-card {
+            background: var(--surface);
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid var(--border);
+        }
+        .result-card .card-header {
+            padding: 0.75rem 1rem;
+            font-weight: 600;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            border-bottom: 1px solid var(--border);
+        }
+        .result-card .card-header.input-header { color: var(--primary); }
+        .result-card .card-header.depth-header { color: var(--success); }
+        .result-card img {
+            width: 100%;
+            display: block;
+            min-height: 200px;
+            object-fit: contain;
+            background: #000;
+        }
+
+        /* Loading */
+        .loading-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(10, 22, 40, 0.85);
+            z-index: 100;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+        }
+        .loading-overlay.visible { display: flex; }
+        .spinner {
+            width: 48px; height: 48px;
+            border: 4px solid var(--border);
+            border-top-color: var(--primary);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin-bottom: 1rem;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .loading-overlay p { color: var(--text-muted); }
+
+        /* Status bar */
+        .status-bar {
+            display: none;
+            padding: 0.75rem 1rem;
+            border-radius: 8px;
+            margin-bottom: 1.5rem;
+            font-size: 0.9rem;
+        }
+        .status-bar.visible { display: block; }
+        .status-bar.success { background: rgba(0, 200, 151, 0.1); border: 1px solid var(--success); color: var(--success); }
+        .status-bar.error { background: rgba(255, 90, 90, 0.1); border: 1px solid var(--error); color: var(--error); }
+
+        /* History */
+        .history-section { margin-top: 2rem; display: none; }
+        .history-section.visible { display: block; }
+        .history-section h3 { margin-bottom: 1rem; color: var(--text-muted); font-size: 0.9rem; text-transform: uppercase; letter-spacing: 1px; }
+        .history-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+            gap: 1rem;
+        }
+        .history-item {
+            background: var(--surface);
+            border-radius: 8px;
+            overflow: hidden;
+            border: 1px solid var(--border);
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .history-item:hover { border-color: var(--primary); }
+        .history-item .pair {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+        }
+        .history-item img { width: 100%; height: 80px; object-fit: cover; display: block; }
+        .history-item .meta {
+            padding: 0.5rem;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>EEDepth</h1>
+    <p>Enhanced-Edge Underwater Depth Estimation. Upload underwater images or select samples to generate depth maps.</p>
+</div>
+
+<div class="container">
+    <div class="status-bar" id="statusBar"></div>
+
+    <div class="upload-section">
+        <div class="upload-area" id="uploadArea">
+            <svg viewBox="0 0 24 24"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/></svg>
+            <h3>Drop underwater image here</h3>
+            <p>or click to browse &mdash; supports JPG, PNG, WebP</p>
+            <input type="file" id="fileInput" accept="image/*">
+        </div>
+    </div>
+
+    <div class="samples-section" id="samplesSection">
+        <h3>Sample Underwater Images</h3>
+        <div class="samples-grid" id="samplesGrid"></div>
+    </div>
+
+    <div class="results-section" id="resultsSection">
+        <div class="results-grid">
+            <div class="result-card">
+                <div class="card-header input-header">Original Image</div>
+                <img id="inputImage" alt="Input">
+            </div>
+            <div class="result-card">
+                <div class="card-header depth-header">Depth Map</div>
+                <img id="depthImage" alt="Depth Map">
+            </div>
+        </div>
+    </div>
+
+    <div class="history-section" id="historySection">
+        <h3>Processing History</h3>
+        <div class="history-grid" id="historyGrid"></div>
+    </div>
+</div>
+
+<div class="loading-overlay" id="loadingOverlay">
+    <div class="spinner"></div>
+    <p>Estimating depth...</p>
+</div>
+
+<script>
+const uploadArea = document.getElementById('uploadArea');
+const fileInput = document.getElementById('fileInput');
+const resultsSection = document.getElementById('resultsSection');
+const inputImage = document.getElementById('inputImage');
+const depthImage = document.getElementById('depthImage');
+const loadingOverlay = document.getElementById('loadingOverlay');
+const statusBar = document.getElementById('statusBar');
+const samplesGrid = document.getElementById('samplesGrid');
+const historySection = document.getElementById('historySection');
+const historyGrid = document.getElementById('historyGrid');
+
+const history = [];
+
+// Upload area events
+uploadArea.addEventListener('click', () => fileInput.click());
+uploadArea.addEventListener('dragover', e => { e.preventDefault(); uploadArea.classList.add('dragover'); });
+uploadArea.addEventListener('dragleave', () => uploadArea.classList.remove('dragover'));
+uploadArea.addEventListener('drop', e => {
+    e.preventDefault();
+    uploadArea.classList.remove('dragover');
+    if (e.dataTransfer.files.length) processFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', () => { if (fileInput.files.length) processFile(fileInput.files[0]); });
+
+// Load sample images
+async function loadSamples() {
+    try {
+        const res = await fetch('/api/samples');
+        const samples = await res.json();
+        if (samples.length === 0) {
+            document.getElementById('samplesSection').style.display = 'none';
+            return;
+        }
+        samplesGrid.innerHTML = '';
+        samples.forEach(s => {
+            const card = document.createElement('div');
+            card.className = 'sample-card';
+            card.innerHTML = `<img src="${s.url}" alt="${s.name}"><div class="label">${s.name}</div>`;
+            card.addEventListener('click', () => processSample(s.url, s.name));
+            samplesGrid.appendChild(card);
+        });
+    } catch (err) {
+        console.error('Failed to load samples:', err);
+    }
+}
+
+async function processSample(url, name) {
+    showStatus('', '');
+    loadingOverlay.classList.add('visible');
+    try {
+        const res = await fetch(url);
+        const blob = await res.blob();
+        const file = new File([blob], name + '.jpg', { type: blob.type });
+        const inputUrl = URL.createObjectURL(blob);
+        inputImage.src = inputUrl;
+
+        const formData = new FormData();
+        formData.append('file', file);
+        const depthRes = await fetch('/api/depth', { method: 'POST', body: formData });
+        if (!depthRes.ok) throw new Error('Depth estimation failed');
+
+        const depthBlob = await depthRes.blob();
+        const depthUrl = URL.createObjectURL(depthBlob);
+        depthImage.src = depthUrl;
+        resultsSection.classList.add('visible');
+        showStatus('Depth estimation completed successfully!', 'success');
+        addToHistory(inputUrl, depthUrl, name);
+    } catch (err) {
+        showStatus('Error: ' + err.message, 'error');
+    } finally {
+        loadingOverlay.classList.remove('visible');
+    }
+}
+
+async function processFile(file) {
+    if (!file.type.startsWith('image/')) {
+        showStatus('Please upload an image file.', 'error');
+        return;
+    }
+    showStatus('', '');
+    loadingOverlay.classList.add('visible');
+    try {
+        const inputUrl = URL.createObjectURL(file);
+        inputImage.src = inputUrl;
+
+        const formData = new FormData();
+        formData.append('file', file);
+        const res = await fetch('/api/depth', { method: 'POST', body: formData });
+        if (!res.ok) throw new Error('Depth estimation failed');
+
+        const depthBlob = await res.blob();
+        const depthUrl = URL.createObjectURL(depthBlob);
+        depthImage.src = depthUrl;
+        resultsSection.classList.add('visible');
+        showStatus('Depth estimation completed successfully!', 'success');
+        addToHistory(inputUrl, depthUrl, file.name);
+    } catch (err) {
+        showStatus('Error: ' + err.message, 'error');
+    } finally {
+        loadingOverlay.classList.remove('visible');
+    }
+}
+
+function showStatus(msg, type) {
+    if (!msg) { statusBar.classList.remove('visible'); return; }
+    statusBar.textContent = msg;
+    statusBar.className = 'status-bar visible ' + type;
+}
+
+function addToHistory(inputUrl, depthUrl, name) {
+    history.unshift({ inputUrl, depthUrl, name });
+    renderHistory();
+}
+
+function renderHistory() {
+    if (history.length < 2) return;
+    historySection.classList.add('visible');
+    historyGrid.innerHTML = '';
+    // Show all except the most recent (which is in the main view)
+    history.slice(1).forEach(item => {
+        const div = document.createElement('div');
+        div.className = 'history-item';
+        div.innerHTML = `
+            <div class="pair">
+                <img src="${item.inputUrl}" alt="Input">
+                <img src="${item.depthUrl}" alt="Depth">
+            </div>
+            <div class="meta">${item.name}</div>
+        `;
+        div.addEventListener('click', () => {
+            inputImage.src = item.inputUrl;
+            depthImage.src = item.depthUrl;
+            resultsSection.classList.add('visible');
+            window.scrollTo({ top: resultsSection.offsetTop - 20, behavior: 'smooth' });
+        });
+        historyGrid.appendChild(div);
+    });
+}
+
+loadSamples();
+</script>
+</body>
+</html>
